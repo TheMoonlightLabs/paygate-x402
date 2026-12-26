@@ -16,5 +16,14 @@
   "engines": {
     "node": ">=22.0.0"
   },
+  "files": [
+    "src/",
+    "LICENSE",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TheMoonlightLabs/paygate-x402.git"
+  },
   "license": "MIT"
 }
