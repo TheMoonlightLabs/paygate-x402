@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>paygate-x402 — Dual-Rail x402 v2 + Stripe Payment Gate for Cloudflare Workers</title>
+  <style>
+    :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --green: #3fb950; --amber: #d29922; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; line-height: 1.55; }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    h1 { margin: 0 0 0.5rem; font-size: 2rem; }
+    .sub { color: var(--muted); margin-bottom: 1.5rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1.25rem; }
+    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #1f6feb33; color: var(--accent); margin-right: 0.4rem; }
+    .badge.green { background: #23863633; color: var(--green); }
+    .badge.amber { background: #9e6a0333; color: var(--amber); }
+    button { background: var(--accent); color: #0d1117; border: 0; border-radius: 6px; padding: 0.55rem 1rem; font-weight: 600; cursor: pointer; margin-right: 0.5rem; margin-bottom: 0.5rem; }
+    button:hover { opacity: 0.9; }
+    pre { background: #010409; border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem; overflow-x: auto; font-size: 0.85rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    ul { padding-left: 1.2rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>paygate-x402</h1>
+    <p class="sub">Zero-dependency <strong>x402 v2 (HTTP 402 USDC micropayments)</strong> + <strong>owner-ready Stripe metering &amp; HMAC webhooks</strong> for Cloudflare Workers &amp; Node 22.</p>
+    <div>
+      <span class="badge green">Zero Merchant KYC (x402 v2)</span>
+      <span class="badge">Cloudflare Workers + Node 22</span>
+      <span class="badge amber">Owner-Ready Stripe Fiat Rail</span>
+    </div>
+
+    <div class="card" style="margin-top:1.25rem;">
+      <h2 style="margin-top:0;">Live HTTP 402 Interactive Probe</h2>
+      <p style="color:var(--muted);">Click below to send a real unpaid <code>POST</code> request to a live Cloudflare Worker and inspect the decoded x402 v2 <code>PAYMENT-REQUIRED</code> header.</p>
+      <button onclick="probe('https://an-sable-paygate-x402.moonlightlabs.workers.dev/v1/analyze', { hello: 'world' })">Probe paygate-x402 (/v1/analyze)</button>
+      <button onclick="probe('https://an-kai-contract-diff.moonlightlabs.workers.dev/v1/diff/batch', { pairs: [{ name: 'demo', oldSchema: { type: 'object' }, newSchema: { type: 'object' } }] })">Probe contract-diff (/v1/diff/batch)</button>
+      <pre id="out">Click a button above to run a live HTTP 402 probe...</pre>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Adopted Across TheMoonlightLabs</h2>
+      <ul>
+        <li><a href="https://github.com/TheMoonlightLabs/paygate-x402">TheMoonlightLabs/paygate-x402</a> — Core library + live demo Worker (<code>/v1/analyze</code>, <code>/v1/facilitator</code>, <code>/v1/webhooks/stripe</code>).</li>
+        <li><a href="https://github.com/TheMoonlightLabs/contract-diff/pull/3">TheMoonlightLabs/contract-diff#3</a> — Merged &amp; live paid <code>POST /v1/diff/batch</code> tier ($0.005 USDC).</li>
+        <li><a href="https://github.com/TheMoonlightLabs/deppulse/pull/7">TheMoonlightLabs/deppulse#7</a> — Merged paid <code>POST /v1/scan/batch</code> tier ($0.01 USDC).</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Owner Production Checklist (Going from Testnet to Real USD)</h2>
+      <ol>
+        <li><strong>x402 Base Mainnet USDC:</strong> Set <code>X402_PAY_TO=&lt;your-base-wallet&gt;</code>, <code>X402_NETWORK=eip155:8453</code>, and <code>X402_FACILITATOR_URL</code> + <code>X402_FACILITATOR_API_KEY</code> (e.g. Coinbase CDP mainnet facilitator).</li>
+        <li><strong>Stripe Fiat Billing (optional):</strong> Set <code>STRIPE_SECRET_KEY</code> (<code>sk_live_*</code>), <code>STRIPE_WEBHOOK_SECRET</code> (<code>whsec_*</code>), and <code>API_KEY_SECRET</code> to issue signed <code>Bearer pgk_...</code> keys and report Stripe Billing Meter Events.</li>
+      </ol>
+    </div>
+  </div>
+  <script>
+    async function probe(url, payload) {
+      const out = document.getElementById('out');
+      out.textContent = 'Sending POST ' + url + ' ...';
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const prHeader = res.headers.get('PAYMENT-REQUIRED');
+        const body = await res.json().catch(() => ({}));
+        out.textContent = JSON.stringify({
+          url,
+          httpStatus: res.status,
+          hasPaymentRequiredHeader: Boolean(prHeader),
+          decodedPaymentRequired: prHeader ? JSON.parse(atob(prHeader)) : null,
+          responseBody: body,
+        }, null, 2);
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      }
+    }
+  </script>
+</body>
+</html>
